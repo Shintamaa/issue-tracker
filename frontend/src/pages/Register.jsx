@@ -4,6 +4,7 @@ import { Eye, EyeOff } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import '../styles/Login.css';
+import { API_URL } from '../config';
 
 function Register() {
   const navigate = useNavigate();
@@ -34,7 +35,7 @@ function Register() {
     setLoading(true);
 
     try {
-      const response = await fetch('http://127.0.0.1:8000/api/register', {
+      const response = await fetch(`${API_URL}/register`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
