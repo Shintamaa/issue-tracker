@@ -4,6 +4,7 @@ import '../styles/Login.css';
 import { Eye, EyeOff } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
+import { API_URL } from '../config';
 
 function Login() {
   const [email, setEmail] = useState('');
@@ -22,7 +23,7 @@ function Login() {
     try {
       // Mengirim email dan password ke Laravel
       const response = await fetch(
-        'http://127.0.0.1:8000/api/login',
+        `${API_URL}/login`,
         {
           method: 'POST',
           headers: {
