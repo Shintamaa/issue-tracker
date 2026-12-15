@@ -25,10 +25,13 @@ import {
 import toast from 'react-hot-toast';
 
 import "../styles/MainLayout.css";
+import { apiFetch, clearSession, getUser } from "../api";
 
 export default function MainLayout() {
   const navigate = useNavigate();
   const location = useLocation();
+  const user = getUser();
+  const initial = (user?.name || "U").charAt(0).toUpperCase();
 
   // Header hanya ditampilkan pada halaman Project Board
   const isProjectBoard = location.pathname === "/board";
@@ -136,11 +139,19 @@ export default function MainLayout() {
                 <button
                   type="button"
                   className="profile-dropdown-item logout-item"
-                  onClick={() => {
+                  onClick={async () => {
                     // Menutup dropdown profil
                     setShowProfileMenu(false);
 
-                    // Kembali ke halaman login
+                    // Menghapus token di server (abaikan error jika token sudah tidak valid)
+                    try {
+                      await apiFetch('/logout', { method: 'POST' });
+                    } catch {
+                      // tidak perlu ditangani
+                    }
+
+                    // Menghapus sesi lokal lalu kembali ke login
+                    clearSession();
                     navigate('/login', { replace: true });
 
                     // Menampilkan notifikasi logout berhasil
@@ -161,10 +172,10 @@ export default function MainLayout() {
               onClick={() => setShowProfileMenu(!showProfileMenu)}
               aria-expanded={showProfileMenu}
             >
-              <div className="profile-avatar">A</div>
+              <div className="profile-avatar">{initial}</div>
 
               <div className="profile-info">
-                <strong>Admin</strong>
+                <strong>{user?.name || "User"}</strong>
                 <small>Project Member</small>
               </div>
 
@@ -187,7 +198,7 @@ export default function MainLayout() {
         {isProjectBoard && (
           <header className="topbar">
             <div className="welcome-text">
-              <h2>Hello, Nama!</h2>
+              <h2>Hello, {user?.name || "User"}!</h2>
               <p>
                 Manage your projects and track progress
               </p>
@@ -202,7 +213,7 @@ export default function MainLayout() {
                 />
               </div>
 
-              <div className="header-avatar">N</div>
+              <div className="header-avatar">{initial}</div>
             </div>
           </header>
         )}

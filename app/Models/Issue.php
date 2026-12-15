@@ -9,29 +9,33 @@ class Issue extends Model
 {
     use HasFactory;
 
+    // Nama kolom mengikuti tabel issues di Supabase (lihat ERD)
     protected $fillable = [
         'project_id',
+        'sprint_id',
         'title',
         'description',
+        'type',
         'status',
         'priority',
-        'assigned_to',
+        'points',
+        'labels',
+        'assignee_id',
         'created_by',
     ];
 
-    // Relasi ke Project
     public function project()
     {
         return $this->belongsTo(Project::class);
     }
 
-    // Relasi ke User yang ditugaskan (Assignee)
+    // User yang ditugaskan (kolom assignee_id)
     public function assignee()
     {
-        return $this->belongsTo(User::class, 'assigned_to');
+        return $this->belongsTo(User::class, 'assignee_id');
     }
 
-    // Relasi ke User yang membuat issue
+    // User yang membuat issue (kolom created_by)
     public function creator()
     {
         return $this->belongsTo(User::class, 'created_by');

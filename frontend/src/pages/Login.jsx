@@ -5,6 +5,7 @@ import { Eye, EyeOff } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { API_URL } from '../config';
+import { saveProjects } from '../api';
 
 function Login() {
   const [email, setEmail] = useState('');
@@ -61,6 +62,10 @@ function Login() {
         'user',
         JSON.stringify(data.user)
       );
+
+      // Menyimpan daftar project yang diikuti user (dipakai Project Board)
+      saveProjects(data.projects ?? []);
+      sessionStorage.removeItem('active_project_id');
 
       // Notifikasi berhasil
       toast.success('Login berhasil! Selamat datang di ProjectHub.');
