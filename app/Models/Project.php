@@ -12,6 +12,16 @@ class Project extends Model
     protected $fillable = [
         'name',
         'description',
+        'avatar',
+        'project_key',
+        'category',
+        'default_sprint_duration',
+        'default_issue_assignee_role',
+        'default_board_view',
+        'date_format',
+        'timezone',
+        'is_archived',
+        'created_by',
     ];
 
     // Relasi ke User lewat tabel pivot project_members
@@ -21,8 +31,8 @@ class Project extends Model
             ->withPivot('role', 'added_by', 'joined_at');
     }
 
-    public function issues() 
-    { 
-        return $this->hasMany(Issue::class); 
+    public function issues()
+    {
+        return $this->hasMany(Issue::class);
     }
 }

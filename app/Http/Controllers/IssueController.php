@@ -3,63 +3,82 @@
 namespace App\Http\Controllers;
 
 use App\Models\Issue;
-use App\Models\Project;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class IssueController extends Controller
 {
-    // 1. Menampilkan semua issue dalam project tertentu
+    // Relasi yang selalu dikirim bersama issue agar frontend bisa menampilkan nama assignee
+    private const RELATIONS = ['assignee:id,name,username', 'creator:id,name,username'];
+
+    // Aturan validasi. Nilai enum harus sama dengan CHECK constraint di Supabase.
+    private function rules(int $projectId, bool $creating): array
+    {
+        $required = $creating ? ['required'] : ['sometimes', 'required'];
+
+        return [
+            'title' => [...$required, 'string', 'max:255'],
+            'description' => ['nullable', 'string', 'max:200'],
+            'type' => [...$required, Rule::in(['task', 'bug', 'story'])],
+            'status' => ['sometimes', Rule::in(['todo', 'in_progress', 'in_review', 'done'])],
+            'priority' => ['sometimes', Rule::in(['low', 'medium', 'high'])],
+            'points' => ['nullable', 'integer', 'min:0', 'max:100'],
+            'labels' => ['nullable', 'string', 'max:255'],
+            // Assignee harus anggota project yang sama
+            'assignee_id' => [
+                'nullable',
+                Rule::exists('project_members', 'user_id')->where('project_id', $projectId),
+            ],
+        ];
+    }
+
+    // 1. Semua issue dalam sebuah project
     public function index(Request $request, int $projectId)
     {
-        // Pastikan user memiliki akses ke project ini
-        $project = $request->user()->projects()->where('projects.id', $projectId)->first();
-
-        if (! $project) {
+        if (! $this->membership($request, $projectId)) {
             return response()->json(['message' => 'Project tidak ditemukan atau Anda tidak memiliki akses.'], 404);
         }
 
-        $issues = $project->issues()->with(['assignee:id,name,username', 'creator:id,name,username'])->get();
+        $issues = Issue::where('project_id', $projectId)
+            ->with(self::RELATIONS)
+            ->orderBy('id')
+            ->get();
 
         return response()->json([
             'message' => 'Berhasil mengambil daftar issue',
-            'issues' => $issues
+            'issues' => $issues,
         ]);
     }
 
-    // 2. Membuat issue baru di dalam project
+    // 2. Membuat issue baru
     public function store(Request $request, int $projectId)
     {
-        $project = $request->user()->projects()->where('projects.id', $projectId)->first();
-
-        if (! $project) {
+        if (! $this->membership($request, $projectId)) {
             return response()->json(['message' => 'Project tidak ditemukan atau Anda tidak memiliki akses.'], 404);
         }
 
-        $request->validate([
-            'title' => ['required', 'string', 'max:255'],
-            'description' => ['nullable', 'string'],
-            'status' => ['nullable', 'in:Open,In Progress,Resolved,Closed'],
-            'priority' => ['nullable', 'in:Low,Medium,High,Urgent'],
-            'assigned_to' => ['nullable', 'exists:users,id'],
-        ]);
+        $data = $request->validate($this->rules($projectId, true));
 
         $issue = Issue::create([
             'project_id' => $projectId,
-            'title' => $request->title,
-            'description' => $request->description,
-            'status' => $request->status ?? 'Open',
-            'priority' => $request->priority ?? 'Medium',
-            'assigned_to' => $request->assigned_to,
+            'title' => $data['title'],
+            'description' => $data['description'] ?? null,
+            'type' => $data['type'],
+            'status' => $data['status'] ?? 'todo',
+            'priority' => $data['priority'] ?? 'medium',
+            'points' => $data['points'] ?? null,
+            'labels' => $data['labels'] ?? null,
+            'assignee_id' => $data['assignee_id'] ?? null,
             'created_by' => $request->user()->id,
         ]);
 
         return response()->json([
             'message' => 'Issue berhasil dibuat!',
-            'issue' => $issue
+            'issue' => $issue->load(self::RELATIONS),
         ], 201);
     }
 
-    // 3. Mengubah data/status issue
+    // 3. Mengubah issue (termasuk pindah status di Kanban)
     public function update(Request $request, int $id)
     {
         $issue = Issue::find($id);
@@ -68,26 +87,22 @@ class IssueController extends Controller
             return response()->json(['message' => 'Issue tidak ditemukan.'], 404);
         }
 
-        $request->validate([
-            'title' => ['sometimes', 'required', 'string', 'max:255'],
-            'description' => ['nullable', 'string'],
-            'status' => ['sometimes', 'in:Open,In Progress,Resolved,Closed'],
-            'priority' => ['sometimes', 'in:Low,Medium,High,Urgent'],
-            'assigned_to' => ['nullable', 'exists:users,id'],
-        ]);
+        if (! $this->membership($request, $issue->project_id)) {
+            return response()->json(['message' => 'Anda bukan anggota project ini.'], 403);
+        }
 
-        $issue->update($request->only([
-            'title', 'description', 'status', 'priority', 'assigned_to'
-        ]));
+        $data = $request->validate($this->rules($issue->project_id, false));
+
+        $issue->update($data);
 
         return response()->json([
             'message' => 'Issue berhasil diperbarui!',
-            'issue' => $issue
+            'issue' => $issue->load(self::RELATIONS),
         ]);
     }
 
     // 4. Menghapus issue
-    public function destroy(int $id)
+    public function destroy(Request $request, int $id)
     {
         $issue = Issue::find($id);
 
@@ -95,10 +110,12 @@ class IssueController extends Controller
             return response()->json(['message' => 'Issue tidak ditemukan.'], 404);
         }
 
+        if (! $this->membership($request, $issue->project_id)) {
+            return response()->json(['message' => 'Anda bukan anggota project ini.'], 403);
+        }
+
         $issue->delete();
 
-        return response()->json([
-            'message' => 'Issue berhasil dihapus.'
-        ]);
+        return response()->json(['message' => 'Issue berhasil dihapus.']);
     }
 }

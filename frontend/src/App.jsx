@@ -11,6 +11,7 @@ import Register from "./pages/Register";
 import ProjectBoard from "./pages/ProjectBoard";
 import MainLayout from "./components/MainLayout";
 import Notification from "./components/Notification";
+import ProtectedRoute from "./components/ProtectedRoute";
 
 function Placeholder({ title }) {
   return <h2>{title}</h2>;
@@ -31,7 +32,8 @@ export default function App() {
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
 
-        {/* Semua halaman ini memakai sidebar yang sama */}
+        {/* Semua halaman ini wajib login dan memakai sidebar yang sama */}
+        <Route element={<ProtectedRoute />}>
         <Route element={<MainLayout />}>
           <Route path="/board" element={<ProjectBoard />} />
 
@@ -54,6 +56,7 @@ export default function App() {
             path="/settings"
             element={<Placeholder title="Settings" />}
           />
+        </Route>
         </Route>
 
         {/* Jika URL tidak ditemukan, kembali ke Login */}
