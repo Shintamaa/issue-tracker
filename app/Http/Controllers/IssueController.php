@@ -19,9 +19,9 @@ class IssueController extends Controller
         return [
             'title' => [...$required, 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:200'],
-            'type' => [...$required, Rule::in(['task', 'bug', 'story'])],
+            'type' => [...$required, Rule::in(['task', 'bug', 'story', 'epic'])],
             'status' => ['sometimes', Rule::in(['todo', 'in_progress', 'in_review', 'done'])],
-            'priority' => ['sometimes', Rule::in(['low', 'medium', 'high'])],
+            'priority' => ['sometimes', Rule::in(['low', 'medium', 'high', 'urgent'])],
             'points' => ['nullable', 'integer', 'min:0', 'max:100'],
             'labels' => ['nullable', 'string', 'max:255'],
             // Sprint harus milik project yang sama (null = backlog)
