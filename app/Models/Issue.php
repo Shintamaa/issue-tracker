@@ -29,6 +29,16 @@ class Issue extends Model
         return $this->belongsTo(Project::class);
     }
 
+    public function sprint()
+    {
+        return $this->belongsTo(Sprint::class);
+    }
+
+    public function comments()
+    {
+        return $this->hasMany(Comment::class);
+    }
+
     // User yang ditugaskan (kolom assignee_id)
     public function assignee()
     {

@@ -9,7 +9,7 @@ use Illuminate\Validation\Rule;
 class IssueController extends Controller
 {
     // Relasi yang selalu dikirim bersama issue agar frontend bisa menampilkan nama assignee
-    private const RELATIONS = ['assignee:id,name,username', 'creator:id,name,username'];
+    private const RELATIONS = ['assignee:id,name,username', 'creator:id,name,username', 'sprint:id,name'];
 
     // Aturan validasi. Nilai enum harus sama dengan CHECK constraint di Supabase.
     private function rules(int $projectId, bool $creating): array
@@ -24,6 +24,11 @@ class IssueController extends Controller
             'priority' => ['sometimes', Rule::in(['low', 'medium', 'high'])],
             'points' => ['nullable', 'integer', 'min:0', 'max:100'],
             'labels' => ['nullable', 'string', 'max:255'],
+            // Sprint harus milik project yang sama (null = backlog)
+            'sprint_id' => [
+                'nullable',
+                Rule::exists('sprints', 'id')->where('project_id', $projectId),
+            ],
             // Assignee harus anggota project yang sama
             'assignee_id' => [
                 'nullable',
@@ -61,6 +66,7 @@ class IssueController extends Controller
 
         $issue = Issue::create([
             'project_id' => $projectId,
+            'sprint_id' => $data['sprint_id'] ?? null,
             'title' => $data['title'],
             'description' => $data['description'] ?? null,
             'type' => $data['type'],
