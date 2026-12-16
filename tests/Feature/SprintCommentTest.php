@@ -29,6 +29,9 @@ class SprintCommentTest extends TestCase
         $cid = $this->postJson("/api/issues/$iid/comments", ['content' => 'Halo'])->assertCreated()->json('comment.id');
         $this->getJson("/api/issues/$iid/comments")->assertOk()->assertJsonCount(1, 'comments');
 
+        $this->postJson("/api/projects/$pid/issues", ['title' => 'B', 'type' => 'epic', 'priority' => 'urgent'])
+            ->assertCreated();
+
         Sanctum::actingAs($lain);
         $this->getJson("/api/issues/$iid/comments")->assertForbidden();
         $this->deleteJson("/api/comments/$cid")->assertForbidden();
