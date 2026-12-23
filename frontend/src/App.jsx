@@ -11,6 +11,7 @@ import Register from "./pages/Register";
 import ProjectBoard from "./pages/ProjectBoard";
 import MainLayout from "./components/MainLayout";
 import Notification from "./components/Notification";
+import TeamManagement from "./pages/TeamManagement";
 
 function Placeholder({ title }) {
   return <h2>{title}</h2>;
@@ -19,7 +20,6 @@ function Placeholder({ title }) {
 export default function App() {
   return (
     <BrowserRouter>
-      {/* Notifikasi tersedia di semua halaman */}
       <Notification />
 
       <Routes>
@@ -31,7 +31,6 @@ export default function App() {
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
 
-        {/* Semua halaman ini memakai sidebar yang sama */}
         <Route element={<MainLayout />}>
           <Route path="/board" element={<ProjectBoard />} />
 
@@ -45,10 +44,7 @@ export default function App() {
             element={<Placeholder title="Reports" />}
           />
 
-          <Route
-            path="/team"
-            element={<Placeholder title="Team" />}
-          />
+          <Route path="/team" element={<TeamManagement />} />
 
           <Route
             path="/settings"
@@ -56,7 +52,6 @@ export default function App() {
           />
         </Route>
 
-        {/* Jika URL tidak ditemukan, kembali ke Login */}
         <Route
           path="*"
           element={<Navigate to="/login" replace />}
