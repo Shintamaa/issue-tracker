@@ -1,8 +1,7 @@
 import { Bug, BookOpen, SquarePen, Sparkles } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
     Plus,
-    CalendarDays,
     RefreshCw,
     Settings,
     MoreHorizontal,
@@ -12,61 +11,18 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import "../styles/ProjectBoard.css";
+import { apiFetch, getActiveProjectId, setActiveProjectId } from "../api";
 
-const initialIssues = [
-    {
-        id: 1,
-        title: "Fix login page responsive design",
-        description: "Fix login page responsive design",
-        type: "Bug",
-        priority: "Low",
-        assignee: "Naila",
-        status: "To Do",
-        dueDate: "05 Nov 2026",
-        labels: "UI",
-        sprint: "Sprint 1",
-        points: 3,
-    },
-    {
-        id: 2,
-        title: "Implement user authentication system",
-        description: "Implement user authentication system",
-        type: "Story",
-        priority: "High",
-        assignee: "Andi",
-        status: "In Progress",
-        dueDate: "06 Nov 2026",
-        labels: "Backend",
-        sprint: "Sprint 1",
-        points: 8,
-    },
-    {
-        id: 3,
-        title: "Setup project repository and CI/CD...",
-        description: "Setup project repository and CI/CD pipeline.",
-        type: "Task",
-        priority: "High",
-        assignee: "Budi",
-        status: "Done",
-        dueDate: "01 Nov 2026",
-        labels: "DevOps",
-        sprint: "Sprint 1",
-        points: 5,
-    },
-    {
-        id: 4,
-        title: "Membuat struktur project",
-        description: "Menyiapkan struktur folder frontend.",
-        type: "Task",
-        priority: "Medium",
-        assignee: "Naila",
-        status: "In Review",
-        dueDate: "07 Nov 2026",
-        labels: "Frontend",
-        sprint: "Sprint 1",
-        points: 3,
-    },
-];
+// Pemetaan nilai tampilan (UI) <-> nilai di database (API)
+const STATUS_TO_API = {
+    "To Do": "todo",
+    "In Progress": "in_progress",
+    "In Review": "in_review",
+    Done: "done",
+};
+const STATUS_FROM_API = Object.fromEntries(
+    Object.entries(STATUS_TO_API).map(([label, value]) => [value, label]),
+);
 
 const columns = [
     { title: "To Do", color: "#8794df" },
@@ -80,33 +36,44 @@ const emptyForm = {
     description: "",
     type: "Task",
     priority: "Medium",
-    assignee: "",
+    assigneeId: "",
     status: "To Do",
-    dueDate: "",
     labels: "",
-    sprint: "Sprint 1",
     points: 3,
 };
 
-function toInputDate(dateText) {
-    if (!dateText || dateText === "-") return "";
-    const knownDate = new Date(dateText);
-    if (Number.isNaN(knownDate.getTime())) return "";
-    const localDate = new Date(
-        knownDate.getTime() - knownDate.getTimezoneOffset() * 60000,
-    );
-    return localDate.toISOString().slice(0, 10);
+const capitalize = (text) =>
+    text ? text.charAt(0).toUpperCase() + text.slice(1) : "";
+
+// Data dari API -> bentuk yang dipakai kartu di board
+function fromApi(issue) {
+    return {
+        id: issue.id,
+        title: issue.title,
+        description: issue.description || "",
+        type: capitalize(issue.type),
+        priority: capitalize(issue.priority),
+        status: STATUS_FROM_API[issue.status] || "To Do",
+        assignee: issue.assignee?.name || "",
+        assigneeId: issue.assignee_id ? String(issue.assignee_id) : "",
+        labels: issue.labels || "",
+        sprint: issue.sprint?.name || "",
+        points: issue.points ?? 0,
+    };
 }
 
-function displayDate(dateText) {
-    if (!dateText) return "-";
-    const date = new Date(`${dateText}T00:00:00`);
-    if (Number.isNaN(date.getTime())) return dateText;
-    return date.toLocaleDateString("id-ID", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-    });
+// Data form -> bentuk yang diterima API
+function toApi(form) {
+    return {
+        title: form.title.trim(),
+        description: form.description.trim() || null,
+        type: form.type.toLowerCase(),
+        priority: form.priority.toLowerCase(),
+        status: STATUS_TO_API[form.status],
+        points: Number(form.points) || 0,
+        labels: form.labels?.trim() || null,
+        assignee_id: form.assigneeId ? Number(form.assigneeId) : null,
+    };
 }
 
 function getPriorityClass(priority) {
@@ -117,13 +84,69 @@ function getPriorityClass(priority) {
 }
 
 export default function ProjectBoard() {
-    const [issues, setIssues] = useState(initialIssues);
+    const [issues, setIssues] = useState([]);
+    const [members, setMembers] = useState([]);
+    const [projectId, setProjectId] = useState(null);
+    const [loading, setLoading] = useState(true);
+    const [newProjectName, setNewProjectName] = useState("");
     const [search, setSearch] = useState("");
     const [showForm, setShowForm] = useState(false);
     const [editingIssueId, setEditingIssueId] = useState(null);
     const [activeMenuId, setActiveMenuId] = useState(null);
     const [draggedIssueId, setDraggedIssueId] = useState(null);
     const [form, setForm] = useState({ ...emptyForm });
+
+    // Menaikkan reloadKey = memuat ulang data board dari backend
+    const [reloadKey, setReloadKey] = useState(0);
+    const reloadBoard = () => {
+        setLoading(true);
+        setReloadKey((key) => key + 1);
+    };
+
+    // Mengambil project aktif, anggota, dan issue dari backend
+    useEffect(() => {
+        let cancelled = false;
+
+        async function load() {
+            try {
+                let id = getActiveProjectId();
+
+                if (!id) {
+                    const { projects } = await apiFetch("/projects");
+                    id = projects[0]?.id ?? null;
+                    if (id) setActiveProjectId(id);
+                }
+
+                if (!id) {
+                    if (cancelled) return;
+                    setProjectId(null);
+                    setIssues([]);
+                    setMembers([]);
+                    return;
+                }
+
+                const [issueRes, projectRes] = await Promise.all([
+                    apiFetch(`/projects/${id}/issues`),
+                    apiFetch(`/projects/${id}`),
+                ]);
+
+                if (cancelled) return;
+                setProjectId(id);
+                setIssues(issueRes.issues.map(fromApi));
+                setMembers(projectRes.members);
+            } catch (error) {
+                if (!cancelled) toast.error(error.message);
+            } finally {
+                if (!cancelled) setLoading(false);
+            }
+        }
+
+        load();
+
+        return () => {
+            cancelled = true
+        };
+    }, [reloadKey]);
 
     const filteredIssues = useMemo(() => {
         const keyword = search.trim().toLowerCase();
@@ -156,11 +179,7 @@ export default function ProjectBoard() {
 
     const openEditForm = (issue) => {
         setEditingIssueId(issue.id);
-        setForm({
-            ...emptyForm,
-            ...issue,
-            dueDate: toInputDate(issue.dueDate),
-        });
+        setForm({ ...emptyForm, ...issue });
         setActiveMenuId(null);
         setShowForm(true);
     };
@@ -171,53 +190,70 @@ export default function ProjectBoard() {
         setForm({ ...emptyForm });
     };
 
-    const handleSaveIssue = (event) => {
+    const handleSaveIssue = async (event) => {
         event.preventDefault();
 
-        const savedIssue = {
-            ...form,
-            id: editingIssueId ?? Date.now(),
-            title: form.title.trim(),
-            description: form.description.trim(),
-            assignee: form.assignee.trim() || "Unassigned",
-            dueDate: displayDate(form.dueDate),
-            points: Number(form.points) || 0,
-            priority: ["High", "Medium", "Low", "Urgent"].includes(
-                form.priority,
-            )
-                ? form.priority
-                : "Medium",
-        };
-
-        if (editingIssueId !== null) {
-            setIssues((current) =>
-                current.map((issue) =>
-                    issue.id === editingIssueId ? savedIssue : issue,
-                ),
-            );
-            toast.success("Issue berhasil diperbarui!");
-        } else {
-            setIssues((current) => [...current, savedIssue]);
-            toast.success("Issue berhasil ditambahkan!");
+        try {
+            if (editingIssueId !== null) {
+                const { issue } = await apiFetch(`/issues/${editingIssueId}`, {
+                    method: "PUT",
+                    body: toApi(form),
+                });
+                setIssues((current) =>
+                    current.map((item) =>
+                        item.id === editingIssueId ? fromApi(issue) : item,
+                    ),
+                );
+                toast.success("Issue berhasil diperbarui!");
+            } else {
+                const { issue } = await apiFetch(
+                    `/projects/${projectId}/issues`,
+                    { method: "POST", body: toApi(form) },
+                );
+                setIssues((current) => [...current, fromApi(issue)]);
+                toast.success("Issue berhasil ditambahkan!");
+            }
+            closeForm();
+        } catch (error) {
+            toast.error(error.message);
         }
-        closeForm();
     };
 
-    const handleDeleteIssue = (issue) => {
+    const handleDeleteIssue = async (issue) => {
         if (!window.confirm(`Hapus issue "${issue.title}"?`)) return;
-        setIssues((current) => current.filter((item) => item.id !== issue.id));
-        setActiveMenuId(null);
-        toast.success("Issue berhasil dihapus.");
+
+        try {
+            await apiFetch(`/issues/${issue.id}`, { method: "DELETE" });
+            setIssues((current) =>
+                current.filter((item) => item.id !== issue.id),
+            );
+            setActiveMenuId(null);
+            toast.success("Issue berhasil dihapus.");
+        } catch (error) {
+            toast.error(error.message);
+        }
     };
 
-    const moveIssue = (issueId, newStatus) => {
+    // Pindah kolom: tampilan diperbarui dulu, dikembalikan jika server menolak
+    const moveIssue = async (issueId, newStatus) => {
+        const previous = issues;
         setIssues((current) =>
             current.map((issue) =>
                 issue.id === issueId ? { ...issue, status: newStatus } : issue,
             ),
         );
         setDraggedIssueId(null);
-        toast.success(`Issue dipindahkan ke ${newStatus}.`);
+
+        try {
+            await apiFetch(`/issues/${issueId}`, {
+                method: "PUT",
+                body: { status: STATUS_TO_API[newStatus] },
+            });
+            toast.success(`Issue dipindahkan ke ${newStatus}.`);
+        } catch (error) {
+            setIssues(previous);
+            toast.error(error.message);
+        }
     };
 
     const handleDrop = (event, status) => {
@@ -228,6 +264,67 @@ export default function ProjectBoard() {
         const issue = issues.find((item) => item.id === id);
         if (issue && issue.status !== status) moveIssue(id, status);
     };
+
+    // User baru belum punya project: buat project pertama
+    const handleCreateProject = async (event) => {
+        event.preventDefault();
+        try {
+            const { project } = await apiFetch("/projects", {
+                method: "POST",
+                body: { name: newProjectName.trim() },
+            });
+            setActiveProjectId(project.id);
+            setNewProjectName("");
+            toast.success("Project berhasil dibuat!");
+            reloadBoard();
+        } catch (error) {
+            toast.error(error.message);
+        }
+    };
+
+    if (loading) {
+        return (
+            <section className="board-container">
+                <p>Memuat board...</p>
+            </section>
+        );
+    }
+
+    if (!projectId) {
+        return (
+            <section className="board-container">
+                <div className="board-heading">
+                    <div>
+                        <h2>Project Board</h2>
+                        <p>
+                            Anda belum tergabung di project manapun. Buat
+                            project pertama Anda.
+                        </p>
+                    </div>
+                </div>
+                <form
+                    onSubmit={handleCreateProject}
+                    style={{ display: "flex", gap: "12px", maxWidth: "480px" }}
+                >
+                    <input
+                        type="text"
+                        required
+                        maxLength={255}
+                        placeholder="Nama project"
+                        value={newProjectName}
+                        onChange={(event) =>
+                            setNewProjectName(event.target.value)
+                        }
+                        style={{ flex: 1, padding: "10px 12px" }}
+                    />
+                    <button type="submit" className="create-issue-button">
+                        <Plus size={17} />
+                        Create Project
+                    </button>
+                </form>
+            </section>
+        );
+    }
 
     return (
         <section className="board-container">
@@ -242,7 +339,7 @@ export default function ProjectBoard() {
                         className="refresh-button"
                         onClick={() => {
                             setSearch("");
-                            toast.success("Project Board diperbarui.");
+                            reloadBoard();
                         }}
                     >
                         <RefreshCw size={16} />
@@ -336,7 +433,7 @@ export default function ProjectBoard() {
                                                       "Story" ? (
                                                         <BookOpen size={28} />
                                                     ) : issue.type ===
-                                                      "Feature" ? (
+                                                      "Feature" || issue.type === "Epic" ? (
                                                         <Sparkles size={28} />
                                                     ) : (
                                                         <SquarePen size={28} />
@@ -597,7 +694,7 @@ export default function ProjectBoard() {
                                     <option value="Task">Task</option>
                                     <option value="Bug">Bug</option>
                                     <option value="Story">Story</option>
-                                    <option value="Feature">Feature</option>
+                                    <option value="Epic">Epic</option>
                                 </select>
                             </div>
 
@@ -605,20 +702,23 @@ export default function ProjectBoard() {
                                 <label htmlFor="issue-assignee">Assignee</label>
                                 <select
                                     id="issue-assignee"
-                                    value={form.assignee}
+                                    value={form.assigneeId}
                                     onChange={(event) =>
                                         setForm({
                                             ...form,
-                                            assignee: event.target.value,
+                                            assigneeId: event.target.value,
                                         })
                                     }
                                 >
                                     <option value="">Unassigned</option>
-                                    <option value="Jane Doe">Jane Doe</option>
-                                    <option value="Naila">Naila</option>
-                                    <option value="Andi">Andi</option>
-                                    <option value="Budi">Budi</option>
-                                    <option value="Siti">Siti</option>
+                                    {members.map((member) => (
+                                        <option
+                                            key={member.id}
+                                            value={String(member.id)}
+                                        >
+                                            {member.name}
+                                        </option>
+                                    ))}
                                 </select>
                             </div>
 
@@ -657,25 +757,6 @@ export default function ProjectBoard() {
                                         })
                                     }
                                 />
-                            </div>
-
-                            <div className="form-field">
-                                <label htmlFor="issue-sprint">Sprint</label>
-                                <select
-                                    id="issue-sprint"
-                                    value={form.sprint || ""}
-                                    onChange={(event) =>
-                                        setForm({
-                                            ...form,
-                                            sprint: event.target.value,
-                                        })
-                                    }
-                                >
-                                    <option value="">No Sprint</option>
-                                    <option value="Sprint 1">Sprint 1</option>
-                                    <option value="Sprint 2">Sprint 2</option>
-                                    <option value="Sprint 3">Sprint 3</option>
-                                </select>
                             </div>
 
                             <div className="form-field">
@@ -744,3 +825,4 @@ export default function ProjectBoard() {
         </section>
     );
 }
+
